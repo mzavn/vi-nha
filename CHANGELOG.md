@@ -6,6 +6,13 @@ bản cài cũ vẫn lên được bình thường (kể cả nâng database t�
 Bản nào cần nâng cấp database thì có ghi rõ. Database tự nâng khi bạn cập nhật, không phải làm gì thêm — nhưng nên sao lưu
 trước (xem README › Cập nhật bản mới).
 
+## v3.4.0 — 11/12/2026
+
+- **Sửa số tiền ngay trong mã QR chuyển khoản:** ở Hôm nay › Việc tháng này, popup QR của nhắc trích Tích luỹ và việc chia dư có ô "Số tiền
+  chuyển" điền sẵn phần còn thiếu. Gõ số khác rồi bấm **Cập nhật QR** (hoặc Enter) để hiện mã QR mới. Số lớn hơn phần còn thiếu (ví dụ chuyển
+  tròn 2.000.000 thay vì 1.918.000) được lưu luôn vào việc, nên "đã trích" ghi đủ; số nhỏ hơn chỉ đổi mã QR để chuyển từng phần, việc giữ
+  nguyên. Mất mạng thì ô khoá. Mã QR "Bù chi tiêu" ở thẻ Vận hành không đổi.
+
 ## v3.3.0 — 17/11/2026
 
 - **Cài đặt › Mục tiêu Dự phòng gọn lại:** mỗi hàng chỉ ghi cách đặt (tên, số cần, một lần / mỗi tháng / N tháng một lần, hạn); tiến độ

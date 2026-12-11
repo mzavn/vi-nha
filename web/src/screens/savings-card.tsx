@@ -3,7 +3,7 @@
 // do — ADR-142), dòng gợi ý mục tiêu còn thiếu (mở Ví › Dự phòng). Xong hết → thu gọn "✓ Đã trích 3.400.000 ₫ · 10% lương cả nhà tháng 12". Thao tác cần
 // mạng; mất mạng thì nút khoá kèm "Cần mạng". Chữ và trạng thái ở lib/month-tasks.ts.
 
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import { errorText } from "../lib/api";
 import {
   amountProblem,
@@ -12,6 +12,8 @@ import {
   savingsSheetOpen,
   savingsSheetType,
   monthNo,
+  qrEditView,
+  qrSavedText,
   savingsSheetView,
   savingsTaskCard,
   SKIP_REASON_REQUIRED,
@@ -139,7 +141,15 @@ export function SavingsTaskCard({ snap, doneApart }: { snap: Snapshot; doneApart
           {v.offline && <p class="note">{v.offline}</p>}
         </>
       )}
-      {open?.kind === "qr" && <QrSheet qrOf={(accountId) => taskQr(open.task, accountId)} onClose={() => setOpen(null)} />}
+      {open?.kind === "qr" && (
+        // Việc mới nhất theo id (ingest có thể vừa ghép tiền trong lúc sheet mở), không phải bản lúc mở — pwa UC-702 AC-47.
+        <QrSheet
+          qrOf={(accountId, amount) => taskQr(m.tasks.find((t) => t.id === open.task.id) ?? open.task, accountId, amount)}
+          edit={m.tasks.find((t) => t.id === open.task.id) ?? open.task}
+          online={online}
+          onClose={() => setOpen(null)}
+        />
+      )}
       {open?.kind === "skip" && <SkipSheet task={open.task} busy={locked} onSubmit={(reason) => void run(open.task.id, { kind: "skip", reason })} onClose={() => setOpen(null)} />}
       {open?.kind === "amount" &&
         (open.task.kind === "savings" ? (
@@ -151,13 +161,48 @@ export function SavingsTaskCard({ snap, doneApart }: { snap: Snapshot; doneApart
   );
 }
 
-/** Sheet mã QR chuyển khoản (ADR-116) — dùng chung nhắc trích Tích luỹ, việc chia dư và nhắc chuyển thêm ở thẻ Vận hành. */
-export function QrSheet({ qrOf, onClose }: { qrOf: (accountId?: string) => TaskQr; onClose: () => void }) {
+/** Sheet mã QR chuyển khoản (ADR-116) — dùng chung nhắc trích Tích luỹ, việc chia dư và nhắc chuyển thêm ở thẻ Vận hành.
+ *  Có `edit` (việc tháng): ô Số tiền chuyển + nút Cập nhật QR (pwa UC-702 AC-47); nhắc chuyển thêm giữ dòng "Còn thiếu" chỉ đọc. */
+export function QrSheet({ qrOf, onClose, edit, online = true }: { qrOf: (accountId?: string, amount?: number) => TaskQr; onClose: () => void; edit?: MonthTask; online?: boolean }) {
   const [accountId, setAccountId] = useState<string | undefined>(undefined);
-  const qr = qrOf(accountId);
+  const missing = edit?.missing ?? 0;
+  const [typed, setTyped] = useState<number | null>(missing);
+  const [shown, setShown] = useState(missing);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<number | null>(null);
+  // Phần còn thiếu đổi (lưu xong, hoặc chuyển khoản vừa về) → ô và QR về phần còn thiếu mới.
+  useEffect(() => {
+    setTyped(missing);
+    setShown(missing);
+    setError(null);
+  }, [missing]);
+  const v = edit ? qrEditView(edit, typed, shown, online) : null;
+  const qr = qrOf(accountId, edit ? shown : undefined);
+
+  async function update() {
+    const u = v?.update;
+    if (!edit || !u || saving) return;
+    if (u.save) {
+      setSaving(true);
+      try {
+        await monthTaskAction(edit.id, u.save);
+        setSaved(edit.linked + u.shown);
+      } catch (err) {
+        setError(errorText(err));
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
+    setShown(u.shown);
+  }
+
   return (
     <Sheet open title="Mã QR chuyển khoản" onClose={onClose}>
-      {"hint" in qr ? (
+      {v?.locked === "Việc này đã xong." ? (
+        <p class="note">{v.locked}</p>
+      ) : "hint" in qr ? (
         <p class="note">{qr.hint}</p>
       ) : (
         <>
@@ -173,12 +218,53 @@ export function QrSheet({ qrOf, onClose }: { qrOf: (accountId?: string) => TaskQ
               </select>
             </div>
           )}
-          {/* Số trên QR = phần còn thiếu lúc mở (pocket UC-1206 bước 10): việc 1.500.000 đã nhận 9.000 → QR 1.491.000. */}
-          <div class="field">
-            <span class="k">Còn thiếu</span>
-            <Money value={qr.amount} class="font-semibold" />
+          {/* Số trên QR mặc định = phần còn thiếu (pocket UC-1206 bước 8): việc 1.500.000 đã nhận 9.000 → QR 1.491.000. */}
+          {v ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void update();
+              }}
+            >
+              <div class="field">
+                <label for="qr-amount">Số tiền chuyển</label>
+                <AmountInput
+                  id="qr-amount"
+                  value={v.locked ? shown : (typed ?? 0)}
+                  disabled={!!v.locked || saving}
+                  onChange={(n, valid) => {
+                    setTyped(valid || n === 0 ? n : null);
+                    setError(null);
+                    setSaved(null);
+                  }}
+                />
+              </div>
+              {v.locked && <p class="fhint">{v.locked}</p>}
+              {v.problem && <p class="fhint">{v.problem}</p>}
+              {error && (
+                <p class="fhint err" role="alert">
+                  {error}
+                </p>
+              )}
+              {saved !== null && !v.dim && <p class="fhint">{qrSavedText(saved)}</p>}
+              {v.note && <p class="fhint">{v.note}</p>}
+              {v.update && (
+                <div class="pad">
+                  <button type="submit" class="btn btn-primary btn-wide" disabled={saving}>
+                    Cập nhật QR
+                  </button>
+                </div>
+              )}
+            </form>
+          ) : (
+            <div class="field">
+              <span class="k">Còn thiếu</span>
+              <Money value={qr.amount} class="font-semibold" />
+            </div>
+          )}
+          <div class="pad" style={v?.dim ? { opacity: 0.35 } : undefined}>
+            {"payload" in qr ? <TransferQrBlock payload={qr.payload} label={qr.label} memo={qr.memo} /> : <p class="sub-line">{qr.reason}</p>}
           </div>
-          <div class="pad">{"payload" in qr ? <TransferQrBlock payload={qr.payload} label={qr.label} memo={qr.memo} /> : <p class="sub-line">{qr.reason}</p>}</div>
         </>
       )}
     </Sheet>

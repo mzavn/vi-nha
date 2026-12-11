@@ -52,7 +52,7 @@ export function useAmountField(value: number, onChange: (n: number, valid: boole
   };
 }
 
-export function AmountInput(props: { id: string; value: number; onChange: (n: number, valid: boolean) => void; invalid?: boolean; autoFocus?: boolean }) {
+export function AmountInput(props: { id: string; value: number; onChange: (n: number, valid: boolean) => void; invalid?: boolean; autoFocus?: boolean; disabled?: boolean }) {
   const f = useAmountField(props.value, props.onChange);
   // Bọc cố định (không bọc theo điều kiện) để thêm dòng kết quả mà ô không bị dựng lại, mất con trỏ.
   return (
@@ -71,6 +71,7 @@ export function AmountInput(props: { id: string; value: number; onChange: (n: nu
         aria-invalid={props.invalid || (f.expr !== null && f.result === null) ? "true" : undefined}
         aria-describedby={f.expr !== null ? `${props.id}-eq` : undefined}
         autoFocus={props.autoFocus}
+        disabled={props.disabled}
       />
       {f.expr !== null && (
         <span id={`${props.id}-eq`} class={f.result === null ? "amt-eq err" : "amt-eq"} aria-live="polite">

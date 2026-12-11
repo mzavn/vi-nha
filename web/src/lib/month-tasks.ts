@@ -228,10 +228,38 @@ function qrFor(targets: QrTarget[], targetName: string | null, amount: number, m
   return { target, targets, amount, memo, ...qr };
 }
 
-/** Mã QR của một việc: tài khoản đích (mặc định cái đầu theo thứ tự tài khoản), số = phần còn thiếu lúc mở QR. */
-export function taskQr(t: MonthTask, accountId?: string): TaskQr {
-  return qrFor(t.targets, t.targetName, t.missing, taskMemo(t), accountId);
+/** Mã QR của một việc: tài khoản đích (mặc định cái đầu theo thứ tự tài khoản), số mặc định = phần còn thiếu (sửa được — UC-702 AC-47). */
+export function taskQr(t: MonthTask, accountId?: string, amount = t.missing): TaskQr {
+  return qrFor(t.targets, t.targetName, amount, taskMemo(t), accountId);
 }
+
+export interface QrEditView {
+  /** Câu khi ô khoá (mất mạng, việc đã xong); null = sửa được. */
+  locked: string | null;
+  problem: string | null;
+  note: string | null;
+  /** QR mờ: số trong ô khác số trên QR. */
+  dim: boolean;
+  /** Nút Cập nhật QR: `shown` = số QR mới; `save` = lưu số của việc trước (số lớn hơn phần còn thiếu), null = chỉ đổi QR. */
+  update: { shown: number; save: TaskAction | null } | null;
+}
+
+/**
+ * Ô Số tiền chuyển trong sheet QR của việc tháng (pwa UC-702 AC-47): `typed` là số trong ô (null = phép tính sai), `shown` là số trên QR.
+ * Lớn hơn phần còn thiếu → lưu tổng = đã ghép + số trong ô; nhỏ hơn hoặc bằng → chỉ đổi QR (chuyển từng phần).
+ */
+export function qrEditView(t: MonthTask, typed: number | null, shown: number, online: boolean): QrEditView {
+  if (t.status !== "open") return { locked: "Việc này đã xong.", problem: null, note: null, dim: false, update: null };
+  if (!online) return { locked: "Cần mạng để sửa số", problem: null, note: null, dim: false, update: null };
+  const partial = shown < t.missing ? `Việc vẫn là ${formatVnd(t.amount)}. Chuyển số này thì còn thiếu ${formatVnd(t.missing - shown)}.` : null;
+  if (typed === null) return { locked: null, problem: null, note: partial, dim: true, update: null };
+  if (typed === 0) return { locked: null, problem: "Nhập số lớn hơn 0. Muốn bỏ qua thì dùng nút Bỏ qua.", note: partial, dim: true, update: null };
+  if (typed === shown) return { locked: null, problem: null, note: partial ?? "Muốn chuyển số khác: sửa số rồi bấm Cập nhật QR để hiện mã QR mới.", dim: false, update: null };
+  const save: TaskAction | null = typed > t.missing ? { kind: "amount", amount: t.linked + typed, reason: "" } : null;
+  return { locked: null, problem: null, note: "Bấm Cập nhật QR để hiện mã QR mới. Mã đang mờ là mã cũ.", dim: true, update: { shown: typed, save } };
+}
+
+export const qrSavedText = (amount: number): string => `Đã lưu: việc này ${formatVnd(amount)}`;
 
 /** QR nhắc chuyển thêm (UC-702 AC-33, ADR-116): tới đích của `topUp`, số = phần của nguồn đó, "Bu chi tieu {d-m}" của hôm nay. */
 export function topUpQr(t: TopUp, sourceAccountId: string, today: string): TaskQr {

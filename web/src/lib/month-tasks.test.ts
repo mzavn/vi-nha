@@ -10,6 +10,8 @@ import {
   monthReopenPath,
   monthSkipPath,
   monthSplitRequest,
+  qrEditView,
+  qrSavedText,
   savingsDoneLine,
   savingsDoneWarn,
   savingsSheetAction,
@@ -320,6 +322,51 @@ describe("mã QR của nhắc trích (pocket UC-1206 bước 10)", () => {
     expect("payload" in qr && qr.payload).toContain("Bu chi tieu 20-11");
     expect(topUpQr(topUp, "phao", "2026-11-20")).toMatchObject({ amount: 3_500_000 });
     expect(topUpQr({ ...topUp, toAccountId: null, target: null }, "tk-bidv", "2026-11-20")).toEqual({ hint: "Chuyển vào tiền chi tiêu" });
+  });
+});
+
+describe("sửa số trong sheet QR của việc tháng (pwa UC-702 AC-47)", () => {
+  afterEach(() => setAmountsHidden(false));
+  const t = savingsTask({ amount: 1_918_000 });
+
+  it("UC-702 AC-47: QR theo số đang hiện, mặc định phần còn thiếu; nội dung giữ mã việc; đổi tài khoản đích không mất số", () => {
+    expect(taskQr(t)).toMatchObject({ amount: 1_918_000, memo: `TL ${t.code} T12` });
+    expect(taskQr(t, undefined, 2_000_000)).toMatchObject({ amount: 2_000_000, memo: `TL ${t.code} T12` });
+    const two = taskQr({ ...t, targets: [SAVINGS_ACC, { ...SAVINGS_ACC, accountId: "piggy2", name: "heo 2" }] }, "piggy2", 2_000_000);
+    expect(two).toMatchObject({ amount: 2_000_000 });
+    expect("target" in two && two.target.accountId).toBe("piggy2");
+    const vt = task({ id: 21, kind: "surplus", amount: 600_000, month: "2026-11", toAccountId: REWARD_ACC.accountId, targets: [REWARD_ACC] });
+    expect(taskQr(vt, undefined, 700_000)).toMatchObject({ amount: 700_000, memo: `VT ${vt.code} T11` });
+  });
+
+  it("UC-702 AC-47: số bằng QR → không nút; gõ 2.000.000 → QR mờ, nút Cập nhật QR lưu tổng = đã ghép + số trong ô; đã ghép 1.500.000, gõ 700.000 → 2.200.000", () => {
+    expect(qrEditView(t, 1_918_000, 1_918_000, true)).toMatchObject({ locked: null, problem: null, dim: false, update: null });
+    expect(qrEditView(t, 1_918_000, 1_918_000, true).note).toBe("Muốn chuyển số khác: sửa số rồi bấm Cập nhật QR để hiện mã QR mới.");
+    const v = qrEditView(t, 2_000_000, 1_918_000, true);
+    expect(v.dim).toBe(true);
+    expect(v.note).toBe("Bấm Cập nhật QR để hiện mã QR mới. Mã đang mờ là mã cũ.");
+    expect(v.update).toEqual({ shown: 2_000_000, save: { kind: "amount", amount: 2_000_000, reason: "" } });
+    const part = savingsTask({ amount: 2_000_000, linked: 1_500_000, missing: 500_000 });
+    expect(qrEditView(part, 700_000, 500_000, true).update).toEqual({ shown: 700_000, save: { kind: "amount", amount: 2_200_000, reason: "" } });
+    expect(qrSavedText(2_000_000)).toBe(`Đã lưu: việc này ${vnd("2.000.000")}`);
+  });
+
+  it("UC-702 AC-47: số nhỏ hơn phần còn thiếu → Cập nhật QR chỉ đổi QR, không lưu; QR 500.000 → 'Việc vẫn là 1.918.000 ₫. Chuyển số này thì còn thiếu 1.418.000 ₫.'", () => {
+    expect(qrEditView(t, 500_000, 1_918_000, true).update).toEqual({ shown: 500_000, save: null });
+    expect(qrEditView(t, 500_000, 500_000, true)).toMatchObject({ dim: false, update: null, note: `Việc vẫn là ${vnd("1.918.000")}. Chuyển số này thì còn thiếu ${vnd("1.418.000")}.` });
+    setAmountsHidden(true);
+    expect(qrEditView(t, 500_000, 500_000, true).note).not.toContain("1.418.000");
+  });
+
+  it("UC-702 AC-47: 0 / trống → câu nhắc, không nút; phép tính sai (null) → không câu thêm, không nút", () => {
+    expect(qrEditView(t, 0, 1_918_000, true)).toMatchObject({ problem: "Nhập số lớn hơn 0. Muốn bỏ qua thì dùng nút Bỏ qua.", update: null, dim: true });
+    expect(qrEditView(t, null, 1_918_000, true)).toMatchObject({ problem: null, update: null, dim: true });
+  });
+
+  it("UC-702 AC-47: mất mạng → khoá 'Cần mạng để sửa số'; việc đã xong / bỏ qua → khoá 'Việc này đã xong.'", () => {
+    expect(qrEditView(t, 2_000_000, 1_918_000, false)).toMatchObject({ locked: "Cần mạng để sửa số", update: null });
+    expect(qrEditView({ ...t, status: "done", linked: 1_918_000, missing: 0 }, 1_918_000, 1_918_000, true)).toMatchObject({ locked: "Việc này đã xong.", update: null });
+    expect(qrEditView({ ...t, status: "skipped" }, 1_918_000, 1_918_000, true)).toMatchObject({ locked: "Việc này đã xong.", update: null });
   });
 });
 
